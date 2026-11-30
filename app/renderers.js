@@ -334,7 +334,7 @@ const NFO_PORTALS = ['virustotal.com','abuseipdb.com','abuse.ch','alienvault.com
   'cisa.gov','first.org','mitre.org','osv.dev','ipinfo.io','ripe.net','cloudflare.com',
   'threatminer.org','spamhaus.org','dshield.org','ransomlook.io','ransomware.live',
   'torproject.org','webamon.com','shadowserver.org','team-cymru.com','vulncheck.com',
-  'deps.dev','archive.org','chainabuse.com','gitguardian.com','openphish.com'];
+  'deps.dev','archive.org','misp-galaxy.org','chainabuse.com','gitguardian.com','openphish.com'];
 function sensitiveNfoParameter(key) {
   return /(?:^|[_-])(?:key|token|auth|secret|password|signature|credential)(?:$|[_-])|^(?:apikey|accesstoken|authorization)$/i.test(key);
 }

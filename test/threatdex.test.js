@@ -78,3 +78,11 @@ test('duplicate observations retain chronology, unique daily counts and determin
  assert.equal(x.families[0].confidenceTotal,90);assert.equal(x.families[0].confidenceCount,1);
  assert.deepEqual(x.timeline,[['2026-01-01',1]]);assert.deepEqual(x.timeline,y.timeline);assert.equal(y.families[0].confidenceTotal,90);
 });
+
+test('research links the source bibliography and deduplicates sanitized reference URLs',async()=>{
+ const dex=createThreatDex({fetchImpl:async()=>new Response(JSON.stringify({'win.example':{common_name:'Example',urls:['https://example.invalid/report?key=secret','https://example.invalid/report','https://user:pass@example.invalid/other']}}))});
+ const r=await dex({operation:'research-malware',name:'Example'});
+ assert.equal(r.status,'OK');assert.ok(r.sections[0].lines.includes('DISTINCT SANITIZED REFERENCE URLS: 1'));
+ assert.ok(r.references.some(ref=>ref.endsWith('/get/bib/family/win.example')));
+ assert.ok(!JSON.stringify(r).includes('secret'));assert.ok(!JSON.stringify(r).includes('user:pass'));
+});
