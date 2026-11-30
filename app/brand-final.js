@@ -10,7 +10,7 @@ const CANONICAL_PALETTE = [
 function scrubLegacyBootArt() {
   const ascii = document.getElementById('pepe-ascii');
   if (!ascii) return;
-  ascii.replaceChildren();
+  if (ascii.hasChildNodes()) ascii.replaceChildren();
   ascii.hidden = true;
   ascii.setAttribute('aria-hidden', 'true');
   ascii.removeAttribute('aria-label');
@@ -18,8 +18,12 @@ function scrubLegacyBootArt() {
 
 function normalizeSourceCount(root = document) {
   for (const node of root.querySelectorAll?.('.shell-footer-center,.shell-footer-mobile') || []) {
-    node.textContent = node.textContent.replace(/\b\d{1,3} SOURCES\b/, `${SOURCE_COUNT} SOURCES`);
-    node.textContent = node.textContent.replace(/\b\d{1,3} SRC\b/, `${SOURCE_COUNT} SRC`);
+    const before = node.textContent;
+    const after = before.replace(/\b\d{1,3} SOURCES\b/, `${SOURCE_COUNT} SOURCES`)
+      .replace(/\b\d{1,3} SRC\b/, `${SOURCE_COUNT} SRC`);
+    // A textContent assignment replaces child nodes, even if text is identical.
+    // Never enqueue new mutation records for an already normalized footer.
+    if (after !== before) node.textContent = after;
   }
 }
 
@@ -27,7 +31,7 @@ function normalizePaletteOutput(root = document) {
   for (const node of root.querySelectorAll?.('.shell-pre,.shell-line') || []) {
     const text = node.textContent || '';
     if (text.includes('#050608') && text.includes('#00E5FF') && text.includes('#39FF88')) {
-      node.textContent = CANONICAL_PALETTE;
+      if (text !== CANONICAL_PALETTE) node.textContent = CANONICAL_PALETTE;
     }
   }
 }
@@ -48,7 +52,8 @@ if (workspace && typeof MutationObserver === 'function') {
         if (node?.nodeType === 1) normalizeBrand(node);
       }
     }
-    normalizeBrand(workspace);
+    normalizeSourceCount(workspace);
+    normalizePaletteOutput(workspace);
   });
   observer.observe(workspace, { childList: true, subtree: true });
 }
