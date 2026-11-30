@@ -69,3 +69,12 @@ test('malware history keeps recent and capped family query scopes distinct',asyn
  assert.deepEqual(queries,[{query:'get_iocs',days:7},{query:'malwareinfo',malware:'win.example',limit:1000}]);
  assert.ok(out.sections.some(s=>s.title==='BOUNDED FAMILY HISTORY'));
 });
+
+test('duplicate observations retain chronology, unique daily counts and deterministic max confidence',()=>{
+ const base={ioc:'example.invalid',ioc_type:'domain',malware:'win.example'};
+ const rows=[{...base,id:1,first_seen:'2026-01-03 01:00:00 UTC',last_seen:'2026-01-04 01:00:00 UTC',confidence_level:50},{...base,id:2,first_seen:'2026-01-01 01:00:00 UTC',last_seen:'2026-01-06 01:00:00 UTC',confidence_level:90}];
+ const x=aggregateThreatFox({query_status:'ok',data:rows});const y=aggregateThreatFox({query_status:'ok',data:[...rows].reverse()});
+ assert.equal(x.families[0].count,1);assert.equal(x.families[0].first,'2026-01-01T01:00:00.000Z');assert.equal(x.families[0].last,'2026-01-06T01:00:00.000Z');
+ assert.equal(x.families[0].confidenceTotal,90);assert.equal(x.families[0].confidenceCount,1);
+ assert.deepEqual(x.timeline,[['2026-01-01',1]]);assert.deepEqual(x.timeline,y.timeline);assert.equal(y.families[0].confidenceTotal,90);
+});

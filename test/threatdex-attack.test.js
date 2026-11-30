@@ -30,3 +30,12 @@ test('ATT&CK source failure is partial, not a negative result',async()=>{
  const dex=createDexAttack({fetchImpl:async()=>new Response('',{status:503})});
  assert.equal((await dex('G0007')).status,'PARTIAL');
 });
+
+test('ATT&CK ICS and Mobile datasets are explicitly scoped and independently cached',async()=>{
+ const urls=[];const dex=createDexAttack({fetchImpl:async url=>{urls.push(url);return new Response(JSON.stringify(bundle));}});
+ assert.equal((await dex('G0007','ics')).status,'OK');
+ assert.equal((await dex('G0007','mobile')).status,'OK');
+ await dex('G0007','ics');assert.equal(urls.length,2);
+ assert.match(urls[0],/ics-attack-20\.1\.json$/);assert.match(urls[1],/mobile-attack-20\.1\.json$/);
+ await assert.rejects(()=>dex('G0007','other'));
+});

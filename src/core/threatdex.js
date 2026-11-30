@@ -6,7 +6,7 @@ const FOX = 'https://threatfox-api.abuse.ch/api/v1/';
 const MAL = 'https://malpedia.caad.fkie.fraunhofer.de';
 const FOX_DOC = 'https://threatfox.abuse.ch/api/';
 const MAL_DOC = MAL+'/usage/api';
-const OPS = new Set(['top-malware','top-tags','top-actors','stats','malware','actor','attack']);
+const OPS = new Set(['top-malware','top-tags','top-actors','stats','timeline','malware','actor','attack','attack-ics','attack-mobile']);
 const safeText = (v,n=220) => typeof v==='string' ? v.replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g,' ').replace(/https?:\/\/\S+/gi,'[URL OMITTED]').trim().slice(0,n) : '';
 const array = v => Array.isArray(v) ? v : [];
 const names = v => [...new Set(array(v).map(x=>safeText(x,100)).filter(Boolean))];
@@ -19,21 +19,28 @@ const sortCounts = counts => [...counts].sort((a,b)=>b[1]-a[1] || a[0].localeCom
 const count = (map,k) => map.set(k,(map.get(k)||0)+1);
 const section = (title,lines) => ({title,lines});
 const unavailable = 'Unavailable / not documented in selected source';
+function utcDate(value) {
+  if(typeof value!=='string'||! /^\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z| UTC|[+-]\d{2}:\d{2})?)?$/.test(value))return null;
+  const normalized=value.replace(' UTC','Z').replace(' ','T');
+  const ms=Date.parse(normalized.length===19?normalized+'Z':normalized);
+  return Number.isFinite(ms)?new Date(ms).toISOString():null;
+}
 export function validateDexRequest(body) {
   if (!body || Object.keys(body).some(k=>!['operation','name','days'].includes(k)) || !OPS.has(body.operation)) throw Error('invalid operation');
   const days = body.days ?? 7;
   if (!Number.isInteger(days)||days<1||days>7) throw Error('invalid days');
-  const profile = ['malware','actor','attack'].includes(body.operation);
+  const profile = ['malware','actor','attack','attack-ics','attack-mobile'].includes(body.operation);
   const name = typeof body.name==='string' ? body.name.trim() : '';
   if ((profile && (!name || name.length>100 || !/^[\p{L}\p{N} ._'()+-]+$/u.test(name))) || (!profile && body.name!==undefined)) throw Error('invalid name');
-  if(body.operation==='attack'&&!ATTACK_ID.test(name.toUpperCase()))throw Error('invalid ATT&CK ID');
+  if(body.operation.startsWith('attack')&&!ATTACK_ID.test(name.toUpperCase()))throw Error('invalid ATT&CK ID');
   return {operation:body.operation,days,...(profile?{name}:{})};
 }
 // Aggregate only. No raw IOC list or external payloads are returned.
 export function aggregateThreatFox(raw) {
-  if (raw?.query_status==='no_result') return {rows:0,unique:0,families:[],tags:[],types:[],invalid:0};
+  if (raw?.query_status==='no_result') return {rows:0,unique:0,families:[],tags:[],types:[],invalid:0,timeline:[],undated:0};
   if (raw?.query_status!=='ok'||!Array.isArray(raw.data)) throw Error('invalid ThreatFox response');
   const unique = new Set(), pairs = new Set(), tagPairs = new Set(), typePairs = new Set(), families = new Map(), tags=new Map(),types=new Map();
+  const earliestByIoc=new Map(),confidencePairs=new Map();
   let invalid=0;
   for (const r of raw.data) {
     if (typeof r?.ioc!=='string'||!r.ioc||typeof r.ioc_type!=='string'||!familyPattern.test(r.malware??'')) {invalid++;continue;}
@@ -47,16 +54,17 @@ export function aggregateThreatFox(raw) {
     }
     const type=safeText(r.ioc_type);const typeKey=type+'\0'+key;
     if(!typePairs.has(typeKey)){typePairs.add(typeKey);count(types,type);}
-    if(pairs.has(pair))continue;
-    pairs.add(pair);f.count++;
+    if(!pairs.has(pair)){pairs.add(pair);f.count++;}
     f.aliases=[...new Set([...f.aliases,...(typeof r.malware_alias==='string'?r.malware_alias.split(',').map(x=>safeText(x,80)).filter(Boolean):[])])].slice(0,20);
-    const first=safeText(r.first_seen,40),last=safeText(r.last_seen,40);
+    const first=utcDate(r.first_seen),last=utcDate(r.last_seen);
+    if(first&&(!earliestByIoc.has(key)||first<earliestByIoc.get(key)))earliestByIoc.set(key,first);
     if(first&&(!f.first||first<f.first))f.first=first;
     if(last&&(!f.last||last>f.last))f.last=last;
-    if(r.confidence_level!==null&&r.confidence_level!==undefined&&r.confidence_level!==''&&Number.isFinite(Number(r.confidence_level))&&Number(r.confidence_level)>=0&&Number(r.confidence_level)<=100){f.confidenceTotal+=Number(r.confidence_level);f.confidenceCount++;}
-    if(/^\d{1,20}$/.test(String(r.id??''))&&f.recordIds.length<5)f.recordIds.push(String(r.id));
+    if(r.confidence_level!==null&&r.confidence_level!==undefined&&r.confidence_level!==''&&Number.isFinite(Number(r.confidence_level))&&Number(r.confidence_level)>=0&&Number(r.confidence_level)<=100){const v=Number(r.confidence_level);const previous=confidencePairs.get(pair);if(previous===undefined){confidencePairs.set(pair,v);f.confidenceTotal+=v;f.confidenceCount++;}else if(v>previous){confidencePairs.set(pair,v);f.confidenceTotal+=v-previous;}}
+    if(/^\d{1,20}$/.test(String(r.id??''))&&f.recordIds.length<5&&!f.recordIds.includes(String(r.id)))f.recordIds.push(String(r.id));
   }
-  return {rows:raw.data.length,unique:unique.size,invalid,families:[...families.values()].sort((a,b)=>b.count-a.count||a.id.localeCompare(b.id)),tags:sortCounts(tags),types:sortCounts(types)};
+  const byDay=new Map();for(const first of earliestByIoc.values())count(byDay,first.slice(0,10));
+  return {rows:raw.data.length,unique:unique.size,invalid,timeline:[...byDay].sort(([a],[b])=>a.localeCompare(b)),undated:unique.size-earliestByIoc.size,families:[...families.values()].sort((a,b)=>b.count-a.count||a.id.localeCompare(b.id)),tags:sortCounts(tags),types:sortCounts(types)};
 }
 export function createThreatDex({env=process.env,fetchImpl=fetch,now=()=>new Date().toISOString(),nowMs=()=>Date.now()}={}) {
   const attack = createDexAttack({fetchImpl,now,nowMs});
@@ -101,12 +109,13 @@ export function createThreatDex({env=process.env,fetchImpl=fetch,now=()=>new Dat
   const bars=(items,denom)=>items.slice(0,20).map(([name,n],i)=>String(i+1).padStart(2,'0')+'  '+name+'  '+n+'  ['+'█'.repeat(Math.round(12*n/Math.max(denom,1)))+'░'.repeat(12-Math.round(12*n/Math.max(denom,1)))+']');
   return async input=>{
     const {operation,days,name}=validateDexRequest(input);
-    if(operation==='attack') return attack(name.toUpperCase());
+    if(operation.startsWith('attack')) return attack(name.toUpperCase(),operation==='attack-ics'?'ics':operation==='attack-mobile'?'mobile':'enterprise');
     const sections=[],references=[],out=(title,status='OK')=>({schema:'threatdex-v1',title,status,sections,references:[...new Set(references)]});
-    if(['top-malware','top-tags','stats'].includes(operation)){
+    if(['top-malware','top-tags','stats','timeline'].includes(operation)){
       const d=await recent(days);sections.push(scope(d,days));references.push(FOX_DOC);
       if(operation==='top-malware')sections.push(section('TOP MALWARE LABELS',bars(d.families.map(f=>[f.name+' ('+f.id+')',f.count]),d.unique)));
       if(operation==='top-tags')sections.push(section('TOP SOURCE TAGS',bars(d.tags,d.unique)));
+      if(operation==='timeline')sections.push(section('FIRST-SEEN DISTRIBUTION / UTC',['Each distinct typed IOC appears on its earliest returned first_seen date only.','Undated unique IOCs: '+d.undated,...d.timeline.slice(-31).map(([date,n])=>date+'  '+n+'  ['+'█'.repeat(Math.round(24*n/Math.max(1,...d.timeline.map(x=>x[1]))))+'░'.repeat(24-Math.round(24*n/Math.max(1,...d.timeline.map(x=>x[1]))))+']'),'Missing dates are not evidence of zero global activity.']));
       if(operation==='stats')sections.push(section('IOC TYPE DISTRIBUTION',bars(d.types,d.unique)),section('SUMMARY',['DISTINCT FAMILY LABELS: '+d.families.length,'DISTINCT TAGS: '+d.tags.length]));
       return out(operation.toUpperCase());
     }
@@ -151,7 +160,7 @@ export function createThreatDex({env=process.env,fetchImpl=fetch,now=()=>new Dat
     let partial=false;
     try{
       const d=await recent(days);const entry=d.families.find(x=>x.id===f.id);references.push(FOX_DOC,...(entry?.recordIds??[]).map(id=>'https://threatfox.abuse.ch/ioc/'+id+'/'));
-      sections.push(scope(d,days),section('OBSERVATIONS IN WINDOW',['UNIQUE ASSOCIATED IOC VALUES: '+(entry?.count??0),'EARLIEST RETURNED FIRST_SEEN: '+(entry?.first||unavailable),'LATEST RETURNED LAST_SEEN: '+(entry?.last||unavailable),'MEAN REPORTED CONFIDENCE: '+(entry?.confidenceCount?(entry.confidenceTotal/entry.confidenceCount).toFixed(1)+'/100':unavailable),'Dates describe IOC observations, not malware creation or first deployment.']));
+      sections.push(scope(d,days),section('OBSERVATIONS IN WINDOW',['UNIQUE ASSOCIATED IOC VALUES: '+(entry?.count??0),'EARLIEST RETURNED FIRST_SEEN: '+(entry?.first||unavailable),'LATEST RETURNED LAST_SEEN: '+(entry?.last||unavailable),'MEAN MAX REPORTED CONFIDENCE PER IOC: '+(entry?.confidenceCount?(entry.confidenceTotal/entry.confidenceCount).toFixed(1)+'/100':unavailable),'Dates describe IOC observations, not malware creation or first deployment.']));
     }catch{sections.push(section('OBSERVATION COVERAGE',['ThreatFox recent response unavailable; counts and dates unknown.']));partial=true;}
     try{
       const d=await familyObservations(f.id), entry=d.family;

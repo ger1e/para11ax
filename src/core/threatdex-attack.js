@@ -2,7 +2,8 @@ import { BoundedCache } from './cache.js';
 
 export const ATTACK_ID = /^(?:[GSCM]\d{4}|T\d{4}(?:\.\d{3})?|DET\d{4})$/;
 const RELEASE = '20.1';
-const DATASET = 'https://raw.githubusercontent.com/mitre-attack/attack-stix-data/master/enterprise-attack/enterprise-attack-20.1.json';
+const DOMAINS = new Set(['enterprise','ics','mobile']);
+const dataset = domain => 'https://raw.githubusercontent.com/mitre-attack/attack-stix-data/master/'+domain+'-attack/'+domain+'-attack-'+RELEASE+'.json';
 const INDEX = 'https://attack.mitre.org/resources/attack-data-and-tools/';
 const LICENSE = 'https://github.com/mitre-attack/attack-stix-data/blob/master/LICENSE.txt';
 const MAX_BYTES = 80_000_000;
@@ -18,8 +19,8 @@ function page(o){
   const prefix={'intrusion-set':'groups',malware:'software',tool:'software',campaign:'campaigns','attack-pattern':'techniques','course-of-action':'mitigations','x-mitre-detection-strategy':'detectionstrategies'}[o.type];
   return 'https://attack.mitre.org/'+prefix+'/'+o.externalId.replace('.','/')+'/';
 }
-async function readBundle(fetchImpl) {
-  const response=await fetchImpl(DATASET,{method:'GET',redirect:'error',signal:AbortSignal.timeout(12000),headers:{accept:'application/json'}});
+async function readBundle(fetchImpl,domain) {
+  const response=await fetchImpl(dataset(domain),{method:'GET',redirect:'error',signal:AbortSignal.timeout(12000),headers:{accept:'application/json'}});
   if(!response.ok||!response.body)throw Error('ATT&CK source unavailable');
   const length=Number(response.headers.get('content-length'));
   if(Number.isFinite(length)&&length>MAX_BYTES)throw Error('ATT&CK source too large');
@@ -58,17 +59,17 @@ export function normalizeAttack(bundle) {
   return {objects,edges};
 }
 export function createDexAttack({fetchImpl=fetch,now=()=>new Date().toISOString(),nowMs=()=>Date.now()}={}) {
-  const cache=new BoundedCache({maxEntries:1,maxBytes:20_000_000,now:nowMs});
-  const load=()=>cache.getOrLoad('enterprise-'+RELEASE,async()=>({...normalizeAttack(await readBundle(fetchImpl)),retrievedAt:now()}),{namespace:'dex-attack',ttlMs:12*3600000});
-  return async externalId=>{
-    if(!ATTACK_ID.test(externalId))throw Error('invalid ATT&CK ID');
+  const cache=new BoundedCache({maxEntries:3,maxBytes:30_000_000,now:nowMs});
+  const load=domain=>cache.getOrLoad(domain+'-'+RELEASE,async()=>({...normalizeAttack(await readBundle(fetchImpl,domain)),retrievedAt:now()}),{namespace:'dex-attack',ttlMs:12*3600000});
+  return async (externalId,domain='enterprise')=>{
+    if(!DOMAINS.has(domain)||!ATTACK_ID.test(externalId))throw Error('invalid ATT&CK ID');
     const references=[INDEX],sections=[];
     const out=(title,status)=>({schema:'threatdex-v1',title,status,sections,references:[...new Set(references)]});
-    let d;try{d=await load();}catch{
-      sections.push({title:'SOURCE COVERAGE',lines:['Enterprise ATT&CK v'+RELEASE+' unavailable; relationships unknown.']});
+    let d;try{d=await load(domain);}catch{
+      sections.push({title:'SOURCE COVERAGE',lines:[domain.toUpperCase()+' ATT&CK v'+RELEASE+' unavailable; relationships unknown.']});
       return out(externalId,'PARTIAL');
     }
-    sections.push({title:'SOURCE COVERAGE',lines:['ENTERPRISE ATT&CK v'+RELEASE,'RETRIEVED: '+d.retrievedAt,'ACTIVE INDEXED OBJECTS: '+d.objects.length,'DIRECT UNIQUE EDGES: '+d.edges.length,'ATT&CK is documented knowledge, not live activity.','© 2026 The MITRE Corporation. License: MITRE ATT&CK license (see source documentation).']});
+    sections.push({title:'SOURCE COVERAGE',lines:[domain.toUpperCase()+' ATT&CK v'+RELEASE,'RETRIEVED: '+d.retrievedAt,'ACTIVE INDEXED OBJECTS: '+d.objects.length,'DIRECT UNIQUE EDGES: '+d.edges.length,'ATT&CK is documented knowledge, not live activity.','© 2026 The MITRE Corporation. License: MITRE ATT&CK license (see source documentation).']});
     const matches=d.objects.filter(o=>o.externalId===externalId);
     if(matches.length!==1){
       sections.push({title:matches.length?'AMBIGUOUS ID':'NO ACTIVE MATCH',lines:matches.map(o=>o.name+' | '+o.id)});
