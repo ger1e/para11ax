@@ -37,5 +37,7 @@ test('browser smoke command exposes desktop and reduced-motion mobile Initialize
   assert.equal(result.status, 0, output);
   assert.match(output, /\[desktop\].*Initialize.*normal motion/i);
   assert.match(output, /\[mobile-reduced\].*Initialize.*reduced motion/i);
-  assert.match(output, /Total:\s+2 tests? in 1 file/i);
+  assert.match(output, /\[desktop\].*normal motion: boot reaches a responsive command prompt/i);
+  assert.match(output, /\[mobile-reduced\].*reduced motion: boot reaches a responsive command prompt/i);
+  assert.match(output, /Total:\s+4 tests? in 2 files/i);
 });
