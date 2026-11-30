@@ -289,55 +289,101 @@ function renderBootStage(stage, payload) {
     triggerGlitch(bootPanel, 'glitch-lock', 420);
     return;
   }
-  if (stage === 'ready') {
-    document.body.classList.remove('boot-scanning');
-    document.body.classList.add('boot-ready');
-    bootStatus.textContent = 'pxsvcd: Gateway Terminal active';
-    bootInitialize.disabled = true;
-    bootSkip.disabled = true;
-    bootPanel.hidden = true;
-    workspace.hidden = false;
-    shell = mountAnalystShell({
-      container: workspace,
-      client,
-      session,
-      audio,
-      version: '2.0.0',
-      onReboot: replayBoot,
-    });
-    wireMobileEraseCue();
+  if (stage === 'ready') enterConsole();
+}
+
+let bootWatchdog = null;
+const BOOT_WATCHDOG_MS = 18000;
+function clearBootWatchdog() {
+  if (bootWatchdog !== null) clearTimeout(bootWatchdog);
+  bootWatchdog = null;
+}
+
+function enterConsole() {
+  if (shell) return;
+  clearBootWatchdog();
+  clearBootClasses();
+  document.body.classList.remove('boot-running', 'boot-active');
+  document.body.classList.add('boot-ready', 'boot-complete');
+  bootStatus.textContent = 'pxsvcd: Gateway Terminal active';
+  // Mount the actual shell before hiding its recovery controls.
+  shell = mountAnalystShell({
+    container: workspace,
+    client,
+    session,
+    audio,
+    version: '2.0.0',
+    onReboot: replayBoot,
+  });
+  bootInitialize.disabled = true;
+  bootSkip.disabled = true;
+  bootPanel.hidden = true;
+  workspace.hidden = false;
+  try { wireMobileEraseCue(); } catch {}
+  try {
     shellObserver?.disconnect();
     shellObserver = wireHelpFormatting();
+  } catch {}
+}
+
+function recoverBoot(error) {
+  clearBootWatchdog();
+  try { audio.stopAll(); } catch {}
+  if (shell) return;
+  try { enterConsole(); }
+  catch {
+    bootPanel.hidden = false;
+    workspace.hidden = true;
+    bootStatus.textContent = 'LOCAL TERMINAL FAILED // RETRY INITIALIZE OR SKIP';
+    bootInitialize.disabled = false;
+    bootSkip.disabled = false;
+    boot = null;
   }
 }
 
 function makeBoot() {
-  return createPara11axBootSequence({ audio, reducedMotion, onStage: renderBootStage });
+  return createPara11axBootSequence({ audio, reducedMotion, onStage: (stage, payload) => {
+    if (shell) return;
+    if (stage === 'ready') renderBootStage(stage, payload);
+    else {
+      // Decorative effects must never abort the local terminal transition.
+      try { renderBootStage(stage, payload); } catch {}
+    }
+  } });
 }
 
 async function startBoot() {
+  if (shell || boot?.state().started) return;
   bootInitialize.disabled = true;
+  bootSkip.disabled = false;
   boot = makeBoot();
-  await boot.start();
+  clearBootWatchdog();
+  bootWatchdog = setTimeout(() => { void skipBoot(); }, BOOT_WATCHDOG_MS);
+  try { await boot.start(); } catch (error) { recoverBoot(error); }
 }
 
 async function skipBoot() {
+  if (shell) return;
   bootInitialize.disabled = true;
   bootSkip.disabled = true;
   boot ||= makeBoot();
-  await boot.skip();
+  clearBootWatchdog();
+  try {
+    await boot.skip();
+    if (!shell) recoverBoot();
+  } catch (error) { recoverBoot(error); }
 }
 
 async function replayBoot() {
+  clearBootWatchdog();
   shellObserver?.disconnect();
   shellObserver = null;
   shell?.abort?.();
   shell = null;
+  boot = null;
   session.disconnect();
   resetBootSurface();
-  bootInitialize.disabled = true;
-  boot = makeBoot();
-  await boot.start();
+  await startBoot();
 }
 
 bootInitialize.addEventListener('click', () => { void startBoot(); });
