@@ -1,11 +1,12 @@
 import { fetchJson } from './fetch-json.js';
 import { BoundedCache } from './cache.js';
+import { createDexAttack, ATTACK_ID } from './threatdex-attack.js';
 
 const FOX = 'https://threatfox-api.abuse.ch/api/v1/';
 const MAL = 'https://malpedia.caad.fkie.fraunhofer.de';
 const FOX_DOC = 'https://threatfox.abuse.ch/api/';
 const MAL_DOC = MAL+'/usage/api';
-const OPS = new Set(['top-malware','top-tags','top-actors','stats','malware','actor']);
+const OPS = new Set(['top-malware','top-tags','top-actors','stats','malware','actor','attack']);
 const safeText = (v,n=220) => typeof v==='string' ? v.replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g,' ').replace(/https?:\/\/\S+/gi,'[URL OMITTED]').trim().slice(0,n) : '';
 const array = v => Array.isArray(v) ? v : [];
 const names = v => [...new Set(array(v).map(x=>safeText(x,100)).filter(Boolean))];
@@ -22,9 +23,10 @@ export function validateDexRequest(body) {
   if (!body || Object.keys(body).some(k=>!['operation','name','days'].includes(k)) || !OPS.has(body.operation)) throw Error('invalid operation');
   const days = body.days ?? 7;
   if (!Number.isInteger(days)||days<1||days>7) throw Error('invalid days');
-  const profile = ['malware','actor'].includes(body.operation);
+  const profile = ['malware','actor','attack'].includes(body.operation);
   const name = typeof body.name==='string' ? body.name.trim() : '';
   if ((profile && (!name || name.length>100 || !/^[\p{L}\p{N} ._'()+-]+$/u.test(name))) || (!profile && body.name!==undefined)) throw Error('invalid name');
+  if(body.operation==='attack'&&!ATTACK_ID.test(name.toUpperCase()))throw Error('invalid ATT&CK ID');
   return {operation:body.operation,days,...(profile?{name}:{})};
 }
 // Aggregate only. No raw IOC list or external payloads are returned.
@@ -57,6 +59,7 @@ export function aggregateThreatFox(raw) {
   return {rows:raw.data.length,unique:unique.size,invalid,families:[...families.values()].sort((a,b)=>b.count-a.count||a.id.localeCompare(b.id)),tags:sortCounts(tags),types:sortCounts(types)};
 }
 export function createThreatDex({env=process.env,fetchImpl=fetch,now=()=>new Date().toISOString(),nowMs=()=>Date.now()}={}) {
+  const attack = createDexAttack({fetchImpl,now,nowMs});
   const cache=new BoundedCache({maxEntries:12,maxBytes:24_000_000,now:nowMs});
   const load=(key,ttl,fn)=>cache.getOrLoad(key,fn,{namespace:'threatdex',ttlMs:ttl});
   const request=(url,opts={})=>fetchJson(url,{fetchImpl,signal:AbortSignal.timeout(8000),maxBytes:12_000_000,...opts,redirect:'error'});
@@ -98,6 +101,7 @@ export function createThreatDex({env=process.env,fetchImpl=fetch,now=()=>new Dat
   const bars=(items,denom)=>items.slice(0,20).map(([name,n],i)=>String(i+1).padStart(2,'0')+'  '+name+'  '+n+'  ['+'█'.repeat(Math.round(12*n/Math.max(denom,1)))+'░'.repeat(12-Math.round(12*n/Math.max(denom,1)))+']');
   return async input=>{
     const {operation,days,name}=validateDexRequest(input);
+    if(operation==='attack') return attack(name.toUpperCase());
     const sections=[],references=[],out=(title,status='OK')=>({schema:'threatdex-v1',title,status,sections,references:[...new Set(references)]});
     if(['top-malware','top-tags','stats'].includes(operation)){
       const d=await recent(days);sections.push(scope(d,days));references.push(FOX_DOC);
@@ -136,6 +140,7 @@ export function createThreatDex({env=process.env,fetchImpl=fetch,now=()=>new Dat
         const byUuid=new Map(actors.filter(a=>a.uuid).map(a=>[a.uuid,a.name]));
         sections.push(section('SOURCE-REPORTED CLUSTER RELATIONSHIPS',[...actor.related.slice(0,25).map(r=>(byUuid.get(r.id)??r.id)+' | '+r.type+' | '+(r.tags.join(', ')||'confidence not supplied')), 'Related clusters are not automatically aliases.','TOTAL SOURCE RELATIONSHIPS: '+actor.related.length]));
       }
+      if(actor.attackRefs.length) sections.push(section('ATT&CK PROFILE PIVOTS',actor.attackRefs.map(ref=>'dex attack '+ref.match(/G\d{4}/)[0])));
       return out(actor.name);
     }
     const norm=name.toLowerCase();

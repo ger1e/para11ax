@@ -363,8 +363,8 @@ export function createBrowserShellExecutor({
         return record(await client.threatdex({operation:'top-'+kind,days},signal));
       }
       if (op === 'stats' && !parts.length) return record(await client.threatdex({operation:'stats',days},signal));
-      if (['malware','actor'].includes(op) && parts.length) return record(await client.threatdex({operation:op, name:parts.join(' '),days},signal));
-      invalid('usage: dex <top malware|top actors|top tags|stats|malware NAME|actor NAME> [--1d|--7d]');
+      if (['malware','actor','attack'].includes(op) && parts.length) return record(await client.threatdex({operation:op, name:parts.join(' '),days},signal));
+      invalid('usage: dex <top malware|top actors|top tags|stats|malware NAME|actor NAME|attack ID> [--1d|--7d]');
     }
     if (handler === 'help') {
       if (args.length > 1) invalid('usage: help [command]');
