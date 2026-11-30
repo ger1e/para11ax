@@ -9,7 +9,7 @@ WarGames-inspired operational typography, not a film prop reproduction. Design r
 - ThreatFox recent API uses first_seen, 1–7 days, returned dataset only; no claim of global completeness. https://threatfox.abuse.ch/api/
 - Malpedia metadata endpoints: https://malpedia.caad.fkie.fraunhofer.de/usage/api. Respect source terms, permissions, and attribution. No malware samples or active operations.
 - Fixed server-side URLs, authenticated gateway, bounded response sizes, 8-second upstream timeout, short-lived memory cache. No new credentials or dependencies.
-- First active, last observed, and catalog update date are separate concepts. Unknown fields remain unknown. Longer windows, ATT&CK campaign/TTP linkage, ATT&CK-based actor chronology and historical snapshots require separate validated implementation.
+- First active, last observed, and catalog update date are separate concepts. Unknown fields remain unknown. Family history uses a separate capped ThreatFox malwareinfo query (1,000 rows maximum). Source-defined actor UUID relationships, sponsorship, targeting, reported activity dates and explicit ATT&CK group references retain their source semantics. Historical snapshots and ATT&CK campaign/TTP relationship expansion require separate validated implementation.
 
 <p align="center"><sub>PΛRΛ11ΛX // PER ASPERA AD ASTRA</sub></p>
 

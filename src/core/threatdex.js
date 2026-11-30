@@ -9,7 +9,10 @@ const OPS = new Set(['top-malware','top-tags','top-actors','stats','malware','ac
 const safeText = (v,n=220) => typeof v==='string' ? v.replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g,' ').replace(/https?:\/\/\S+/gi,'[URL OMITTED]').trim().slice(0,n) : '';
 const array = v => Array.isArray(v) ? v : [];
 const names = v => [...new Set(array(v).map(x=>safeText(x,100)).filter(Boolean))];
-const idPattern = /^[a-z0-9][a-z0-9_.-]{0,99}$/i;
+const validActorId = v => typeof v==='string' && v.length>0 && v.length<=160 && !/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/u.test(v);
+const uuid = v => typeof v==='string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v) ? v.toLowerCase() : null;
+const attackGroupRef = v => typeof v==='string' && /^https:\/\/attack\.mitre\.org\/groups\/G\d{4}\/?$/.test(v) ? v : null;
+const metadataText = v => typeof v==='string' ? safeText(v,400) : typeof v==='number' && Number.isFinite(v) ? String(v) : names(v).slice(0,30).join(', ');
 const familyPattern = /^[a-z0-9]+\.[a-z0-9_.-]+$/i;
 const sortCounts = counts => [...counts].sort((a,b)=>b[1]-a[1] || a[0].localeCompare(b[0]));
 const count = (map,k) => map.set(k,(map.get(k)||0)+1);
@@ -61,6 +64,12 @@ export function createThreatDex({env=process.env,fetchImpl=fetch,now=()=>new Dat
     if(!env.ABUSECH_API_KEY)throw Error('provider unconfigured');
     return {retrievedAt:now(),...aggregateThreatFox(await request(FOX,{method:'POST',headers:{'Auth-Key':env.ABUSECH_API_KEY,'Content-Type':'application/json'},body:JSON.stringify({query:'get_iocs',days})}))};
   });
+  const familyObservations=id=>load('fox:family:'+id,300000,async()=>{
+    if(!familyPattern.test(id)||!env.ABUSECH_API_KEY)throw Error('provider unconfigured or invalid family');
+    const raw=await request(FOX,{method:'POST',headers:{'Auth-Key':env.ABUSECH_API_KEY,'Content-Type':'application/json'},body:JSON.stringify({query:'malwareinfo',malware:id,limit:1000})});
+    const d=aggregateThreatFox(raw);
+    return {retrievedAt:now(),returnedRows:d.rows,invalid:d.invalid,family:d.families.find(f=>f.id===id),otherLabels:d.families.filter(f=>f.id!==id).length};
+  });
   const catalog=()=>load('families',3600000,async()=>{
     const raw=await request(MAL+'/api/get/families');
     if(!raw||typeof raw!=='object'||Array.isArray(raw))throw Error('invalid family catalog');
@@ -71,9 +80,19 @@ export function createThreatDex({env=process.env,fetchImpl=fetch,now=()=>new Dat
   const actorCatalog=()=>load('actors',3600000,async()=>{
     const raw=await request(MAL+'/api/get/actors');
     if(!raw||typeof raw!=='object'||Array.isArray(raw))throw Error('invalid actor catalog');
-    const entries=Object.entries(raw).filter(([id,v])=>idPattern.test(id)&&v&&typeof v==='object'&&typeof v.value==='string');
+    const entries=Object.entries(raw).filter(([id,v])=>validActorId(id)&&v&&typeof v==='object'&&typeof v.value==='string');
     if(!entries.length)throw Error('empty actor catalog');
-    return entries.map(([id,v])=>({id,name:safeText(v.value),aliases:names(v.meta?.synonyms??v.synonyms),description:safeText(v.description,1800),country:safeText(v.meta?.country??v.country),attributionConfidence:safeText(v.meta?.['attribution-confidence']),referenceCount:array(v.meta?.refs??v.meta?.references).length}));
+    return entries.map(([id,v])=>{
+      const m=v.meta??{};
+      return {id,name:safeText(v.value),uuid:uuid(v.uuid),aliases:names(m.synonyms??v.synonyms),description:safeText(v.description,1800),
+        country:metadataText(m.country??v.country),attributionConfidence:metadataText(m['attribution-confidence']),
+        since:metadataText(m.since),sponsor:metadataText(m['cfr-suspected-state-sponsor']),
+        incident:metadataText(m['cfr-type-of-incident']),targetSectors:metadataText(m['targeted-sector']??m['cfr-target-category']),
+        victims:metadataText(m['cfr-suspected-victims']),victimology:metadataText(m.victimology),
+        attackRefs:[...new Set(array(m.refs).map(attackGroupRef).filter(Boolean))],
+        referenceCount:array(m.refs??m.references).length,
+        related:array(v.related).filter(r=>uuid(r?.['dest-uuid'])).map(r=>({id:uuid(r['dest-uuid']),type:safeText(r.type,60)||'unspecified',tags:names(r.tags)}))};
+    });
   });
   const scope=(d,days)=>section('DATASET / COVERAGE',['SOURCE: ThreatFox recent IOC response','WINDOW: '+days+' day(s), based on first_seen','RETRIEVED: '+d.retrievedAt,'RETURNED ROWS: '+d.rows,'UNIQUE TYPED IOC VALUES: '+d.unique,'SKIPPED INVALID ROWS: '+d.invalid,'Counts describe returned data only; not global prevalence or infection counts.']);
   const bars=(items,denom)=>items.slice(0,20).map(([name,n],i)=>String(i+1).padStart(2,'0')+'  '+name+'  '+n+'  ['+'█'.repeat(Math.round(12*n/Math.max(denom,1)))+'░'.repeat(12-Math.round(12*n/Math.max(denom,1)))+']');
@@ -103,7 +122,7 @@ export function createThreatDex({env=process.env,fetchImpl=fetch,now=()=>new Dat
         return out(name,'PARTIAL');
       }
       references.push(MAL+'/api/get/actors');
-      const matches=actors.filter(actor=>[actor.id,actor.name,...actor.aliases].some(label=>label.toLowerCase()===norm));
+      const matches=actors.filter(actor=>[actor.id,actor.name,actor.uuid??'',...actor.aliases].some(label=>label.toLowerCase()===norm));
       if(matches.length!==1){
         sections.push(section(matches.length?'AMBIGUOUS MATCH':'NO EXACT MATCH',matches.slice(0,20).map(actor=>actor.name+' ('+actor.id+')')));
         return out(name,matches.length?'AMBIGUOUS':'NOT FOUND');
@@ -111,8 +130,12 @@ export function createThreatDex({env=process.env,fetchImpl=fetch,now=()=>new Dat
       const actor=matches[0];
       // Link by catalog ID only; alias overlap does not establish a family relationship.
       const assoc=c.entries.filter(f=>f.actors.some(label=>label===actor.id||label===actor.name));
-      references.push(MAL+'/api/get/actor/'+encodeURIComponent(actor.id));
-      sections.push(section('ACTOR PROFILE',['DESIGNATION: '+actor.name,'CATALOG ID: '+actor.id,'BIOGRAPHY: '+(actor.description||unavailable),'ALIASES: '+(actor.aliases.slice(0,30).join(', ')||unavailable),'REPORTED ORIGIN: '+(actor.country||unavailable),'SOURCE ATTRIBUTION CONFIDENCE: '+(actor.attributionConfidence||unavailable),'FIRST ACTIVE: '+unavailable,'REFERENCE COUNT: '+actor.referenceCount]),section('CATALOG ASSOCIATIONS',['ASSOCIATED FAMILIES: '+assoc.length,...assoc.slice(0,25).map(f=>f.name+' ('+f.id+')'),'Historical associations do not prove current operator activity.']));
+      references.push(MAL+'/api/get/actor/'+encodeURIComponent(actor.id),...actor.attackRefs);
+      sections.push(section('ACTOR PROFILE',['DESIGNATION: '+actor.name,'CATALOG ID: '+actor.id,'BIOGRAPHY: '+(actor.description||unavailable),'ALIASES: '+(actor.aliases.slice(0,30).join(', ')||unavailable),'REPORTED ORIGIN: '+(actor.country||unavailable),'SOURCE ATTRIBUTION CONFIDENCE: '+(actor.attributionConfidence||unavailable),'REPORTED ACTIVE SINCE: '+(actor.since||unavailable),'SUSPECTED SPONSOR: '+(actor.sponsor||unavailable),'REPORTED INCIDENT TYPE: '+(actor.incident||unavailable),'TARGET SECTORS: '+(actor.targetSectors||unavailable),'REPORTED VICTIMS: '+(actor.victims||unavailable),'VICTIMOLOGY: '+(actor.victimology||unavailable),'ATT&CK GROUP IDs: '+(actor.attackRefs.map(ref=>ref.match(/G\d{4}/)[0]).join(', ')||unavailable),'REFERENCE COUNT: '+actor.referenceCount]),section('CATALOG ASSOCIATIONS',['ASSOCIATED FAMILIES: '+assoc.length,...assoc.slice(0,25).map(f=>f.name+' ('+f.id+')'),'Historical associations do not prove current operator activity.']));
+      if(actor.related.length){
+        const byUuid=new Map(actors.filter(a=>a.uuid).map(a=>[a.uuid,a.name]));
+        sections.push(section('SOURCE-REPORTED CLUSTER RELATIONSHIPS',[...actor.related.slice(0,25).map(r=>(byUuid.get(r.id)??r.id)+' | '+r.type+' | '+(r.tags.join(', ')||'confidence not supplied')), 'Related clusters are not automatically aliases.','TOTAL SOURCE RELATIONSHIPS: '+actor.related.length]));
+      }
       return out(actor.name);
     }
     const norm=name.toLowerCase();
@@ -120,10 +143,16 @@ export function createThreatDex({env=process.env,fetchImpl=fetch,now=()=>new Dat
     if(matches.length!==1){sections.push(section(matches.length?'AMBIGUOUS MATCH':'NO EXACT MATCH',matches.slice(0,20).map(f=>f.name+' ('+f.id+')')));return out(name,matches.length?'AMBIGUOUS':'NOT FOUND');}
     const f=matches[0];references.push(MAL+'/details/'+encodeURIComponent(f.id));
     sections.push(section('MALWARE PROFILE',['NAME: '+f.name,'ID: '+f.id,'ALIASES: '+(f.aliases.join(', ')||unavailable),'PLATFORM LABEL: '+f.id.split('.')[0],'DESCRIPTION: '+(f.description||unavailable),'CATALOG UPDATED: '+(f.updated||unavailable),'REPORTED ACTORS: '+(f.actors.slice(0,40).join(', ')||unavailable),'CATALOG REFERENCE COUNT: '+f.referenceCount]));
+    let partial=false;
     try{
       const d=await recent(days);const entry=d.families.find(x=>x.id===f.id);references.push(FOX_DOC,...(entry?.recordIds??[]).map(id=>'https://threatfox.abuse.ch/ioc/'+id+'/'));
       sections.push(scope(d,days),section('OBSERVATIONS IN WINDOW',['UNIQUE ASSOCIATED IOC VALUES: '+(entry?.count??0),'EARLIEST RETURNED FIRST_SEEN: '+(entry?.first||unavailable),'LATEST RETURNED LAST_SEEN: '+(entry?.last||unavailable),'MEAN REPORTED CONFIDENCE: '+(entry?.confidenceCount?(entry.confidenceTotal/entry.confidenceCount).toFixed(1)+'/100':unavailable),'Dates describe IOC observations, not malware creation or first deployment.']));
-      return out(f.name);
-    }catch{sections.push(section('OBSERVATION COVERAGE',['ThreatFox unavailable; counts and dates unknown.']));return out(f.name,'PARTIAL');}
+    }catch{sections.push(section('OBSERVATION COVERAGE',['ThreatFox recent response unavailable; counts and dates unknown.']));partial=true;}
+    try{
+      const d=await familyObservations(f.id), entry=d.family;
+      references.push(FOX_DOC,...(entry?.recordIds??[]).map(id=>'https://threatfox.abuse.ch/ioc/'+id+'/'));
+      sections.push(section('BOUNDED FAMILY HISTORY',['SOURCE: ThreatFox malwareinfo; at most 1,000 returned rows','RETRIEVED: '+d.retrievedAt,'RETURNED ROWS: '+d.returnedRows,'UNIQUE FAMILY IOC VALUES: '+(entry?.count??0),'EARLIEST RETURNED FIRST_SEEN: '+(entry?.first||unavailable),'LATEST RETURNED LAST_SEEN: '+(entry?.last||unavailable),'OTHER RETURNED FAMILY LABELS: '+d.otherLabels,'SKIPPED INVALID ROWS: '+d.invalid,'Not lifetime history: expired IOCs and rows beyond the API limit are absent.']));
+    }catch{sections.push(section('FAMILY HISTORY COVERAGE',['ThreatFox malwareinfo unavailable.']));partial=true;}
+    return out(f.name,partial?'PARTIAL':'OK');
   };
 }

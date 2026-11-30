@@ -44,3 +44,28 @@ test('actor catalog outage is partial, never an authoritative negative',async()=
  const dex=createThreatDex({fetchImpl:async url=>url.endsWith('/get/actors')?new Response('',{status:503}):new Response(JSON.stringify({'win.example':{common_name:'Example'}}))});
  assert.equal((await dex({operation:'actor',name:'Actor A'})).status,'PARTIAL');
 });
+
+test('actor profile preserves source-defined spaced IDs, structured context, and non-alias relations',async()=>{
+ const dex=createThreatDex({fetchImpl:async url=>new Response(JSON.stringify(url.endsWith('/get/actors')?{
+  'Actor A':{value:'Actor A',uuid:'11111111-1111-1111-1111-111111111111',meta:{since:2017,'cfr-suspected-state-sponsor':'Example','targeted-sector':['Energy'],refs:['https://attack.mitre.org/groups/G0007/']},related:[{'dest-uuid':'22222222-2222-2222-2222-222222222222',type:'similar',tags:['likely']}]},
+  'Actor B':{value:'Actor B',uuid:'22222222-2222-2222-2222-222222222222'}
+ }:{'win.example':{common_name:'Example',attribution:['Actor A']}}))});
+ const out=await dex({operation:'actor',name:'Actor A'});
+ assert.equal(out.status,'OK');
+ assert.ok(out.sections[0].lines.includes('REPORTED ACTIVE SINCE: 2017'));
+ assert.ok(out.sections[0].lines.includes('TARGET SECTORS: Energy'));
+ assert.ok(out.references.includes('https://attack.mitre.org/groups/G0007/'));
+ assert.ok(out.sections[2].lines.includes('Actor B | similar | likely'));
+});
+test('malware history keeps recent and capped family query scopes distinct',async()=>{
+ let queries=[];
+ const dex=createThreatDex({env:{ABUSECH_API_KEY:'fixture'},fetchImpl:async(url,opts)=>{
+  if(url.endsWith('/get/families'))return new Response(JSON.stringify({'win.example':{common_name:'Example'}}));
+  queries.push(JSON.parse(opts.body));
+  return new Response(JSON.stringify({query_status:'ok',data:[{ioc:'example.invalid',ioc_type:'domain',malware:'win.example',first_seen:'2026-01-01 00:00:00 UTC'}]}));
+ }});
+ const out=await dex({operation:'malware',name:'Example'});
+ assert.equal(out.status,'OK');
+ assert.deepEqual(queries,[{query:'get_iocs',days:7},{query:'malwareinfo',malware:'win.example',limit:1000}]);
+ assert.ok(out.sections.some(s=>s.title==='BOUNDED FAMILY HISTORY'));
+});
