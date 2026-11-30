@@ -352,6 +352,20 @@ export function createBrowserShellExecutor({
     }
     if (RESULT_REQUIRED.has(handler) && !resultOrInput(state, input)) invalid('no current enrichment result');
 
+    if (handler === 'threatdex') {
+      const parts = [...args];
+      let days = 7;
+      if (['--1d','--7d'].includes(parts.at(-1))) days = Number(parts.pop().slice(2,-1));
+      const op = String(parts.shift() ?? '').toLowerCase();
+      if (op === 'top') {
+        const kind = String(parts.shift() ?? '').toLowerCase();
+        if (parts.length || !['malware','actors','tags'].includes(kind)) invalid('usage: dex top <malware|actors|tags> [--1d|--7d]');
+        return record(await client.threatdex({operation:'top-'+kind,days},signal));
+      }
+      if (op === 'stats' && !parts.length) return record(await client.threatdex({operation:'stats',days},signal));
+      if (['malware','actor'].includes(op) && parts.length) return record(await client.threatdex({operation:op, name:parts.join(' '),days},signal));
+      invalid('usage: dex <top malware|top actors|top tags|stats|malware NAME|actor NAME> [--1d|--7d]');
+    }
     if (handler === 'help') {
       if (args.length > 1) invalid('usage: help [command]');
       return text(args.length ? renderManual(args) : `PARA11AX COMMAND INDEX\n\n${renderCommandIndex()}`);

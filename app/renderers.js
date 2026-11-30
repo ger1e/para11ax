@@ -256,47 +256,48 @@ function compactFailureLine(failure) {
 
 // Scene NFO presentation: original CP437-inspired typography, no dependency.
 // Original CP437-inspired scene layout, encoded as UTF-8 for modern terminals.
-const NFO_WIDTH = 80;
-const NFO_BODY = NFO_WIDTH - 6;
-const NFO_GLYPHS = {
-  P: ['11110','10001','11110','10000','10000','10000'],
-  A: ['01110','10001','11111','10001','10001','10001'],
-  R: ['11110','10001','11110','10100','10010','10001'],
-  '1': ['00100','01100','00100','00100','00100','01110'],
-  X: ['10001','10001','01010','00100','01010','10001'],
-};
-const NFO_LOGO = Array.from({length: 3}, (_, row) =>
-  [...'PARA11AX'].map(char => [...NFO_GLYPHS[char][row*2]].map((bit, column) =>
-    [' ', '▄', '▀', '█'][Number(bit)*2 + Number(NFO_GLYPHS[char][row*2+1][column])]).join('')).join(' '));
+// Content-fitted command briefing: single-width line glyphs, no fixed page width.
+const NFO_PROSE_LIMIT = 72;
 function cleanNfo(value) {
   return String(value ?? '').replace(/\r\n?/g, '\n')
     .replace(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, ' ');
 }
-function nfoFrame(value = '') {
-  // Overlong indivisible tokens get an open right rail instead of being altered.
-  return '║  ' + value + (value.length <= NFO_BODY ? ' '.repeat(NFO_BODY-value.length) + '  ║' : '');
+function cells(value) {
+  // Common combining marks and wide CJK characters. Font-dependent emoji
+  // and ambiguous-width glyphs remain a documented terminal limitation.
+  let width = 0;
+  for (const ch of value) {
+    if (/\p{Mark}|[\u200c\u200d\uFE0E\uFE0F]/u.test(ch)) continue;
+    const cp = ch.codePointAt(0);
+    width += (cp >= 0x1100 && (cp <= 0x115f || cp === 0x2329 || cp === 0x232a ||
+      (cp >= 0x2e80 && cp <= 0xa4cf) || (cp >= 0xac00 && cp <= 0xd7a3) ||
+      (cp >= 0xf900 && cp <= 0xfaff) || (cp >= 0xfe10 && cp <= 0xfe6f) ||
+      (cp >= 0xff00 && cp <= 0xff60) || (cp >= 0xffe0 && cp <= 0xffe6) ||
+      (cp >= 0x1f300 && cp <= 0x1faff) || cp >= 0x20000)) ? 2 : 1;
+  }
+  return width;
 }
-function nfoCenter(value) {
-  return nfoFrame(' '.repeat(Math.max(0, Math.floor((NFO_BODY-value.length)/2))) + value);
-}
-function nfoRule(title, index) {
-  const label = '─[ ' + String(index).padStart(2, '0') + ' :: ' + cleanNfo(title).slice(0,60) + ' ]';
-  return '╟' + label + '─'.repeat(Math.max(0,NFO_WIDTH-2-label.length)) + '╢';
-}
-function nfoWrap(line) {
-  if (/^\s*SOURCE \d+: https?:\/\//i.test(line)) return [line.trimStart()];
+function wrapNfo(line) {
+  if (/^\s*SOURCE \d+: https?:\/\//i.test(line)) return [line.trim()];
   const indent = ' '.repeat(Math.min(4,line.match(/^\s*/)?.[0].length || 0));
   const words = line.trim().split(/\s+/).filter(Boolean);
   if (!words.length) return [''];
   const rows = [];
   let row = indent;
   for (const word of words) {
-    if (row.trim() && row.length + word.length + 1 > NFO_BODY) {
-      rows.push(row); row = indent + word;
-    } else row += (row.trim() ? ' ' : '') + word;
+    const next = row + (row.trim() ? ' ' : '') + word;
+    if (row.trim() && cells(next) > NFO_PROSE_LIMIT) { rows.push(row); row = indent + word; }
+    else row = next;
   }
   rows.push(row);
   return rows;
+}
+function fittedBox(title, rows, primary = false) {
+  const label = '─[ ' + title + ' ]';
+  const width = Math.max(cells(label)+1, ...rows.map(row => cells(row)+2), 1);
+  const [tl,tr,bl,br,v,h] = primary ? ['╔','╗','╚','╝','║','═'] : ['┌','┐','└','┘','│','─'];
+  const top = primary ? tl+h.repeat(width)+tr : tl+label+h.repeat(width-cells(label))+tr;
+  return [top,...rows.map(row=>v+' '+row+' '.repeat(width-cells(row)-2)+' '+v),bl+h.repeat(width)+br];
 }
 export function formatNfoReport(reportText, references = []) {
   const trusted = new Set(references);
@@ -312,20 +313,19 @@ export function formatNfoReport(reportText, references = []) {
       return value.replace(/^http/i, 'hxxp');
     });
   });
-  const cap = '░▒▓';
-  const out = ['╔' + '═'.repeat(NFO_WIDTH-2) + '╗', nfoFrame(),
-    ...NFO_LOGO.map(nfoCenter),
-    nfoCenter(cap + '  T H R E A T  I N T E L L I G E N C E  ▓▒░'),
-    nfoCenter('P E R  A S P E R A  A D  A S T R A'), nfoFrame()];
-  let section = 0;
+  const groups = [{title:'TRANSMISSION',rows:[]}];
   for (let i = 0; i < lines.length; i++) {
     if (lines[i].trim() && /^-{3,}$/.test(lines[i+1] || '')) {
-      out.push(nfoRule(lines[i].trim(),++section),nfoFrame()); i++; continue;
+      groups.push({title:String(groups.length).padStart(2,'0')+' :: '+lines[i].trim(),rows:[]}); i++; continue;
     }
-    for (const row of nfoWrap(lines[i])) out.push(nfoFrame(row));
+    groups.at(-1).rows.push(...wrapNfo(lines[i]));
   }
-  out.push(nfoFrame(),nfoCenter(':: END OF INTELLIGENCE TRANSMISSION ::'),
-    '╚'+'═'.repeat(NFO_WIDTH-2)+'╝');
+  const out = fittedBox('', ['PARA11AX // THREAT INTELLIGENCE', '░▒▓  FIELD INTELLIGENCE TERMINAL  ▓▒░'],true);
+  for (const group of groups) {
+    while (group.rows.at(-1)==='') group.rows.pop();
+    if (group.rows.length) out.push(...fittedBox(group.title,group.rows));
+  }
+  out.push(':: END OF INTELLIGENCE TRANSMISSION ::');
   return out.join('\n');
 }
 const NFO_PORTALS = ['virustotal.com','abuseipdb.com','abuse.ch','alienvault.com',
@@ -406,7 +406,7 @@ function nfoPanel(reportText, references) {
   const framed = formatNfoReport(reportText, references);
   const output = [];
   for (const line of framed.split('\n')) {
-    const match = line.match(/^║\s*SOURCE \d+: (https?:\/\/[^\s║]+)/i);
+    const match = line.match(/^[║│]\s*SOURCE \d+: (https?:\/\/[^\s║│]+)/i);
     const url = match && trusted.has(match[1]) ? nfoPortal(match[1]) : null;
     if (url) {
       const at = line.indexOf(match[1]);
@@ -436,6 +436,15 @@ function nfoPanel(reportText, references) {
   toolbar.append(copy, status);
   ascii.append(summary, pre);
   return {toolbar, ascii};
+}
+
+export function renderThreatDex(target, model) {
+  const sections = Array.isArray(model.sections) ? model.sections : [];
+  const refs = Array.isArray(model.references) ? model.references : [];
+  const report = ['THREATDEX // '+model.title, 'STATUS: '+model.status, ...sections.flatMap(section =>
+    nfoSection(section.title, section.lines)), ...nfoSection('SOURCE REFERENCES',refs.map((ref,i)=>'SOURCE '+(i+1)+': '+ref))].join('\n');
+  const nfo = nfoPanel(report, refs);
+  target.append(nfo.toolbar,nfo.ascii);
 }
 
 function ipReportContent(models) {
