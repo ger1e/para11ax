@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { createThreatDex, validateDexRequest } from './core/threatdex.js';
 import { requireGatewayAuth } from './core/auth.js';
 import { securityHeaders } from './core/http.js';
 import { renderHttpError } from './core/error-surface.js';
@@ -145,6 +146,7 @@ export function createApp({
   batchDeadlineMs = REQUEST_DEADLINE_MS,
 } = {}) {
   const startedAtMs = nowMs();
+  const dex = createThreatDex({env,fetchImpl,now,nowMs});
   const registry = createProviderRegistry(adapters);
   if (adapters === ALL_PROVIDERS) {
     validateProviderSet({
@@ -267,6 +269,15 @@ export function createApp({
         if (error?.message === 'unsupported_indicator_type') return renderHttpError(request, 400, 'unsupported_indicator_type');
         return internalHandlerError(request, 'enrich');
       }
+    },
+
+    async handleThreatDex(request) {
+      const gate = requestGate(request,env); if (gate) return gate;
+      let input;
+      try { input = validateDexRequest(parseBody(request,2048)); }
+      catch (error) { return renderHttpError(request,error.status ?? 400,error.status === 413 ? 'payload_too_large' : 'invalid_request'); }
+      try { return response(200,await dex(input)); }
+      catch { return renderHttpError(request,502,'threatdex_upstream_unavailable'); }
     },
 
     async handleIntelligence(request) {

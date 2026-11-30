@@ -352,6 +352,26 @@ export function createBrowserShellExecutor({
     }
     if (RESULT_REQUIRED.has(handler) && !resultOrInput(state, input)) invalid('no current enrichment result');
 
+    if (handler === 'threatdex') {
+      const parts = [...args];
+      let days = 7;
+      if (['--1d','--7d'].includes(parts.at(-1))) days = Number(parts.pop().slice(2,-1));
+      const op = String(parts.shift() ?? '').toLowerCase();
+      if(op==='galaxy'||op==='research'){
+        const kind=String(parts.shift()??'').toLowerCase();
+        const allowed=op==='galaxy'?['actor','ransomware','botnet','rat']:['actor','malware'];
+        if(!allowed.includes(kind)||!parts.length)invalid('usage: dex '+op+' <'+allowed.join('|')+'> NAME');
+        return record(await client.threatdex({operation:op+'-'+kind,name:parts.join(' '),days},signal));
+      }
+      if (op === 'top') {
+        const kind = String(parts.shift() ?? '').toLowerCase();
+        if (parts.length || !['malware','actors','tags'].includes(kind)) invalid('usage: dex top <malware|actors|tags> [--1d|--7d]');
+        return record(await client.threatdex({operation:'top-'+kind,days},signal));
+      }
+      if (['stats','timeline'].includes(op) && !parts.length) return record(await client.threatdex({operation:op,days},signal));
+      if (['malware','actor','attack','attack-ics','attack-mobile'].includes(op) && parts.length) return record(await client.threatdex({operation:op, name:parts.join(' '),days},signal));
+      invalid('usage: dex <top malware|top actors|top tags|stats|timeline|malware NAME|actor NAME|attack ID|attack-ics ID|attack-mobile ID|galaxy TYPE NAME|research TYPE NAME> [--1d|--7d]');
+    }
     if (handler === 'help') {
       if (args.length > 1) invalid('usage: help [command]');
       return text(args.length ? renderManual(args) : `PARA11AX COMMAND INDEX\n\n${renderCommandIndex()}`);

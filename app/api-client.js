@@ -414,6 +414,9 @@ export function createGatewayClient({ fetchImpl = fetch, getToken }) {
       signal,
       validate: validShodan,
     }),
+    threatdex: (input,signal) => request('/api/para11ax/threatdex', {
+      method:'POST',body:input,signal,validate:value => value?.schema === 'threatdex-v1' && Array.isArray(value.sections) && Array.isArray(value.references),
+    }),
     swarm: swarmRequest,
   });
 

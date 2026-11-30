@@ -12,6 +12,10 @@ function requestedPath(req) {
 
 export default async function handler(req, res) {
   const path = requestedPath(req);
+  if (path === 'threatdex') {
+    writeVercelResponse(res,await app.handleThreatDex(req));
+    return;
+  }
   if (path === 'intelligence') {
     const result = await app.handleIntelligence(req);
     writeVercelResponse(res, result);

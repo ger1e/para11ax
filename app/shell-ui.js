@@ -26,6 +26,7 @@ import {
   renderFacts,
   renderBrief,
   renderRaw,
+  renderThreatDex,
 } from './renderers.js';
 
 const CONTROL_LABELS = Object.freeze(['Ctrl+L', 'Ctrl+C', 'Ctrl+U', 'Ctrl+W', 'Home', 'End', 'Escape']);
@@ -282,6 +283,14 @@ export function mountAnalystShell({
       downloadText(JSON.stringify(output.value, null, 2), 'application/stix+json', safeFilename(result?.indicator, 'stix.json'));
       try { audio.play('stix-ok'); } catch {}
       appendLine(`[ OK ] STIX 2.1 bundle exported · ${output.value?.objects?.length ?? 0} objects`, 'green');
+      return;
+    }
+    if (id === 'intel.threatdex' && output.type === 'record') {
+      const block = document.createElement('section');
+      block.className = 'shell-result';
+      scrollback.append(block);
+      renderThreatDex(block,output.value);
+      scrollBottom();
       return;
     }
     if (id === 'result.raw') { renderResultView('raw', output.value); return; }
