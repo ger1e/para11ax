@@ -66,7 +66,14 @@ export function createThreatDex({env=process.env,fetchImpl=fetch,now=()=>new Dat
     if(!raw||typeof raw!=='object'||Array.isArray(raw))throw Error('invalid family catalog');
     const entries=Object.entries(raw).filter(([id,v])=>familyPattern.test(id)&&v&&typeof v==='object'&&typeof v.common_name==='string');
     if(!entries.length)throw Error('empty family catalog');
-    return {retrievedAt:now(),entries:entries.map(([id,v])=>({id,name:safeText(v.common_name),aliases:names(v.alt_names).slice(0,30),description:safeText(v.description,1800),actors:names(v.attribution).slice(0,40),updated:safeText(v.updated,40),referenceCount:array(v.urls).length}))};
+    return {retrievedAt:now(),entries:entries.map(([id,v])=>({id,name:safeText(v.common_name),aliases:names(v.alt_names).slice(0,30),description:safeText(v.description,1800),actors:names(v.attribution),updated:safeText(v.updated,40),referenceCount:array(v.urls).length}))};
+  });
+  const actorCatalog=()=>load('actors',3600000,async()=>{
+    const raw=await request(MAL+'/api/get/actors');
+    if(!raw||typeof raw!=='object'||Array.isArray(raw))throw Error('invalid actor catalog');
+    const entries=Object.entries(raw).filter(([id,v])=>idPattern.test(id)&&v&&typeof v==='object'&&typeof v.value==='string');
+    if(!entries.length)throw Error('empty actor catalog');
+    return entries.map(([id,v])=>({id,name:safeText(v.value),aliases:names(v.meta?.synonyms??v.synonyms),description:safeText(v.description,1800),country:safeText(v.meta?.country??v.country),attributionConfidence:safeText(v.meta?.['attribution-confidence']),referenceCount:array(v.meta?.refs??v.meta?.references).length}));
   });
   const scope=(d,days)=>section('DATASET / COVERAGE',['SOURCE: ThreatFox recent IOC response','WINDOW: '+days+' day(s), based on first_seen','RETRIEVED: '+d.retrievedAt,'RETURNED ROWS: '+d.rows,'UNIQUE TYPED IOC VALUES: '+d.unique,'SKIPPED INVALID ROWS: '+d.invalid,'Counts describe returned data only; not global prevalence or infection counts.']);
   const bars=(items,denom)=>items.slice(0,20).map(([name,n],i)=>String(i+1).padStart(2,'0')+'  '+name+'  '+n+'  ['+'█'.repeat(Math.round(12*n/Math.max(denom,1)))+'░'.repeat(12-Math.round(12*n/Math.max(denom,1)))+']');
@@ -89,25 +96,30 @@ export function createThreatDex({env=process.env,fetchImpl=fetch,now=()=>new Dat
     }
     if(operation==='actor'){
       const norm=name.toLowerCase();
-      const labels=[...new Set(c.entries.flatMap(f=>f.actors))].filter(x=>x.toLowerCase()===norm);
-      if(labels.length>1){sections.push(section('AMBIGUITY',labels));return out(name,'AMBIGUOUS');}
-      const label=labels[0]??name;
-      let actor=null;
-      // Public catalog ID only; never accept arbitrary paths or user URLs.
-      const actorId=label.toLowerCase().replace(/\s+/g,'');
-      if(idPattern.test(actorId)){
-        try {const raw=await request(MAL+'/api/get/actor/'+encodeURIComponent(actorId)); if(raw&&typeof raw==='object'&&!Array.isArray(raw)&&(typeof raw.description==='string'||typeof raw.value==='string'||typeof raw.name==='string'))actor=raw;}catch{}
+      let actors;
+      try { actors=await actorCatalog(); }
+      catch {
+        sections.push(section('CATALOG COVERAGE',['Actor metadata unavailable; identity and biography cannot be verified.']));
+        return out(name,'PARTIAL');
       }
-      const assoc=c.entries.filter(f=>f.actors.includes(label));
-      sections.push(section('ACTOR PROFILE',['SOURCE LABEL: '+label,'BIOGRAPHY: '+(safeText(actor?.description,1800)||unavailable),'ALIASES: '+(names(actor?.meta?.synonyms??actor?.synonyms).join(', ')||unavailable),'REPORTED ORIGIN: '+(safeText(actor?.meta?.country??actor?.country)||unavailable),'FIRST ACTIVE: '+unavailable]),section('CATALOG ASSOCIATIONS',['ASSOCIATED FAMILIES: '+assoc.length,...assoc.slice(0,25).map(f=>f.name+' ('+f.id+')'),'Historical associations do not prove current operator activity.']));
-      if(actor)references.push(MAL+'/api/get/actor/'+encodeURIComponent(actorId));
-      return out(label,actor?'OK':assoc.length?'PARTIAL':'NOT FOUND');
+      references.push(MAL+'/api/get/actors');
+      const matches=actors.filter(actor=>[actor.id,actor.name,...actor.aliases].some(label=>label.toLowerCase()===norm));
+      if(matches.length!==1){
+        sections.push(section(matches.length?'AMBIGUOUS MATCH':'NO EXACT MATCH',matches.slice(0,20).map(actor=>actor.name+' ('+actor.id+')')));
+        return out(name,matches.length?'AMBIGUOUS':'NOT FOUND');
+      }
+      const actor=matches[0];
+      // Link by catalog ID only; alias overlap does not establish a family relationship.
+      const assoc=c.entries.filter(f=>f.actors.some(label=>label===actor.id||label===actor.name));
+      references.push(MAL+'/api/get/actor/'+encodeURIComponent(actor.id));
+      sections.push(section('ACTOR PROFILE',['DESIGNATION: '+actor.name,'CATALOG ID: '+actor.id,'BIOGRAPHY: '+(actor.description||unavailable),'ALIASES: '+(actor.aliases.slice(0,30).join(', ')||unavailable),'REPORTED ORIGIN: '+(actor.country||unavailable),'SOURCE ATTRIBUTION CONFIDENCE: '+(actor.attributionConfidence||unavailable),'FIRST ACTIVE: '+unavailable,'REFERENCE COUNT: '+actor.referenceCount]),section('CATALOG ASSOCIATIONS',['ASSOCIATED FAMILIES: '+assoc.length,...assoc.slice(0,25).map(f=>f.name+' ('+f.id+')'),'Historical associations do not prove current operator activity.']));
+      return out(actor.name);
     }
     const norm=name.toLowerCase();
     const matches=c.entries.filter(f=>[f.id,f.name,...f.aliases].some(n=>n.toLowerCase()===norm));
     if(matches.length!==1){sections.push(section(matches.length?'AMBIGUOUS MATCH':'NO EXACT MATCH',matches.slice(0,20).map(f=>f.name+' ('+f.id+')')));return out(name,matches.length?'AMBIGUOUS':'NOT FOUND');}
     const f=matches[0];references.push(MAL+'/details/'+encodeURIComponent(f.id));
-    sections.push(section('MALWARE PROFILE',['NAME: '+f.name,'ID: '+f.id,'ALIASES: '+(f.aliases.join(', ')||unavailable),'PLATFORM LABEL: '+f.id.split('.')[0],'DESCRIPTION: '+(f.description||unavailable),'CATALOG UPDATED: '+(f.updated||unavailable),'REPORTED ACTORS: '+(f.actors.join(', ')||unavailable),'CATALOG REFERENCE COUNT: '+f.referenceCount]));
+    sections.push(section('MALWARE PROFILE',['NAME: '+f.name,'ID: '+f.id,'ALIASES: '+(f.aliases.join(', ')||unavailable),'PLATFORM LABEL: '+f.id.split('.')[0],'DESCRIPTION: '+(f.description||unavailable),'CATALOG UPDATED: '+(f.updated||unavailable),'REPORTED ACTORS: '+(f.actors.slice(0,40).join(', ')||unavailable),'CATALOG REFERENCE COUNT: '+f.referenceCount]));
     try{
       const d=await recent(days);const entry=d.families.find(x=>x.id===f.id);references.push(FOX_DOC,...(entry?.recordIds??[]).map(id=>'https://threatfox.abuse.ch/ioc/'+id+'/'));
       sections.push(scope(d,days),section('OBSERVATIONS IN WINDOW',['UNIQUE ASSOCIATED IOC VALUES: '+(entry?.count??0),'EARLIEST RETURNED FIRST_SEEN: '+(entry?.first||unavailable),'LATEST RETURNED LAST_SEEN: '+(entry?.last||unavailable),'MEAN REPORTED CONFIDENCE: '+(entry?.confidenceCount?(entry.confidenceTotal/entry.confidenceCount).toFixed(1)+'/100':unavailable),'Dates describe IOC observations, not malware creation or first deployment.']));

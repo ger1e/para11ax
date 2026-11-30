@@ -30,3 +30,17 @@ test('validated ranking requests are idempotent and execute with a fixed read-on
  assert.match(out.sections[1].lines[0],/Example \(win.example\)  1/);
  await dex(input);assert.equal(calls,1);
 });
+
+test('actor alias resolves through source catalog and reports only explicit associations',async()=>{
+ const dex=createThreatDex({fetchImpl:async url=>new Response(JSON.stringify(url.endsWith('/get/actors')?{
+  'actor-a':{value:'Actor A',description:'Documented profile',meta:{synonyms:['Alias A'],country:'Example', 'attribution-confidence':'50'}}
+ }:{'win.example':{common_name:'Example',attribution:['actor-a']},'win.other':{common_name:'Other',attribution:['Alias A']}}))});
+ const out=await dex({operation:'actor',name:'Alias A'});
+ assert.equal(out.title,'Actor A');assert.equal(out.status,'OK');
+ assert.ok(out.sections[1].lines.includes('ASSOCIATED FAMILIES: 1'));
+ assert.ok(out.references.some(ref=>ref.endsWith('/get/actor/actor-a')));
+});
+test('actor catalog outage is partial, never an authoritative negative',async()=>{
+ const dex=createThreatDex({fetchImpl:async url=>url.endsWith('/get/actors')?new Response('',{status:503}):new Response(JSON.stringify({'win.example':{common_name:'Example'}}))});
+ assert.equal((await dex({operation:'actor',name:'Actor A'})).status,'PARTIAL');
+});
