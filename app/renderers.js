@@ -41,8 +41,8 @@ function appendFacts(target, facts, empty = '') {
     const value = el('dd', 'fact-value', displayFactValue(fact));
     if (/^SOURCE \d+$/.test(fact.label) && typeof fact.value === 'string') {
       try {
-        const url = new URL(fact.value);
-        if (url.protocol === 'https:' && !url.username && !url.password) {
+        const url = nfoPortal(fact.value);
+        if (url) {
           const anchor = el('a', 'reference', fact.value);
           anchor.href = url.href;
           anchor.target = '_blank';
@@ -255,37 +255,44 @@ function compactFailureLine(failure) {
 
 
 // Scene NFO presentation: original CP437-inspired typography, no dependency.
-const NFO_WIDTH = 76;
+// Original CP437-inspired scene layout, encoded as UTF-8 for modern terminals.
+const NFO_WIDTH = 80;
+const NFO_BODY = NFO_WIDTH - 6;
 const NFO_GLYPHS = {
-  P: ['11110','10001','11110','10000','10000'],
-  A: ['01110','10001','11111','10001','10001'],
-  R: ['11110','10001','11110','10100','10010'],
-  '1': ['00100','01100','00100','00100','01110'],
-  X: ['10001','01010','00100','01010','10001'],
+  P: ['11110','10001','11110','10000','10000','10000'],
+  A: ['01110','10001','11111','10001','10001','10001'],
+  R: ['11110','10001','11110','10100','10010','10001'],
+  '1': ['00100','01100','00100','00100','00100','01110'],
+  X: ['10001','10001','01010','00100','01010','10001'],
 };
-const NFO_LOGO = Array.from({length: 5}, (_, row) =>
-  [...'PARA11AX'].map(char => NFO_GLYPHS[char][row].replace(/1/g, '█').replace(/0/g, ' ')).join(' '));
+const NFO_LOGO = Array.from({length: 3}, (_, row) =>
+  [...'PARA11AX'].map(char => [...NFO_GLYPHS[char][row*2]].map((bit, column) =>
+    [' ', '▄', '▀', '█'][Number(bit)*2 + Number(NFO_GLYPHS[char][row*2+1][column])]).join('')).join(' '));
 function cleanNfo(value) {
   return String(value ?? '').replace(/\r\n?/g, '\n')
     .replace(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, ' ');
 }
+function nfoFrame(value = '') {
+  // Overlong indivisible tokens get an open right rail instead of being altered.
+  return '║  ' + value + (value.length <= NFO_BODY ? ' '.repeat(NFO_BODY-value.length) + '  ║' : '');
+}
 function nfoCenter(value) {
-  return ' '.repeat(Math.max(0, Math.floor((NFO_WIDTH - value.length) / 2))) + value;
+  return nfoFrame(' '.repeat(Math.max(0, Math.floor((NFO_BODY-value.length)/2))) + value);
 }
 function nfoRule(title, index) {
-  const label = ' ▄▄[ ' + String(index).padStart(2, '0') + ' :: ' + cleanNfo(title).slice(0, 51) + ' ]';
-  return label + '▄'.repeat(Math.max(2, NFO_WIDTH - label.length - 2)) + '▀ ';
+  const label = '─[ ' + String(index).padStart(2, '0') + ' :: ' + cleanNfo(title).slice(0,60) + ' ]';
+  return '╟' + label + '─'.repeat(Math.max(0,NFO_WIDTH-2-label.length)) + '╢';
 }
 function nfoWrap(line) {
   if (/^\s*SOURCE \d+: https?:\/\//i.test(line)) return [line.trimStart()];
-  const indent = ' '.repeat(Math.min(6, line.match(/^\s*/)?.[0].length || 0));
+  const indent = ' '.repeat(Math.min(4,line.match(/^\s*/)?.[0].length || 0));
   const words = line.trim().split(/\s+/).filter(Boolean);
   if (!words.length) return [''];
   const rows = [];
   let row = indent;
   for (const word of words) {
-    if (row.trim() && row.length + word.length + 1 > NFO_WIDTH - 4) {
-      rows.push(row); row = indent + '  ' + word;
+    if (row.trim() && row.length + word.length + 1 > NFO_BODY) {
+      rows.push(row); row = indent + word;
     } else row += (row.trim() ? ' ' : '') + word;
   }
   rows.push(row);
@@ -305,19 +312,20 @@ export function formatNfoReport(reportText, references = []) {
       return value.replace(/^http/i, 'hxxp');
     });
   });
-  const rule = ' ░▒▓' + '▀'.repeat(NFO_WIDTH - 8) + '▓▒░ ';
-  const out = [rule, '', ...NFO_LOGO.map(nfoCenter), '',
-    nfoCenter('T H R E A T   I N T E L L I G E N C E'),
-    nfoCenter('P E R   A S P E R A   A D   A S T R A'), '', rule, ''];
+  const cap = '░▒▓';
+  const out = ['╔' + '═'.repeat(NFO_WIDTH-2) + '╗', nfoFrame(),
+    ...NFO_LOGO.map(nfoCenter),
+    nfoCenter(cap + '  T H R E A T  I N T E L L I G E N C E  ▓▒░'),
+    nfoCenter('P E R  A S P E R A  A D  A S T R A'), nfoFrame()];
   let section = 0;
   for (let i = 0; i < lines.length; i++) {
-    if (lines[i].trim() && /^-{3,}$/.test(lines[i + 1] || '')) {
-      out.push(nfoRule(lines[i].trim(), ++section), ''); i++; continue;
+    if (lines[i].trim() && /^-{3,}$/.test(lines[i+1] || '')) {
+      out.push(nfoRule(lines[i].trim(),++section),nfoFrame()); i++; continue;
     }
-    for (const row of nfoWrap(lines[i])) out.push(row ? '    ' + row : '');
+    for (const row of nfoWrap(lines[i])) out.push(nfoFrame(row));
   }
-  out.push('', ' ░▒▓' + '▄'.repeat(NFO_WIDTH - 8) + '▓▒░ ',
-    nfoCenter(':: END OF INTELLIGENCE TRANSMISSION ::'), '');
+  out.push(nfoFrame(),nfoCenter(':: END OF INTELLIGENCE TRANSMISSION ::'),
+    '╚'+'═'.repeat(NFO_WIDTH-2)+'╝');
   return out.join('\n');
 }
 const NFO_PORTALS = ['virustotal.com','abuseipdb.com','abuse.ch','alienvault.com',
@@ -389,14 +397,16 @@ function nfoPanel(reportText, references) {
   pre.style.maxWidth = '100%';
   pre.style.minWidth = '0';
   pre.style.fontFamily = 'ui-monospace, SFMono-Regular, Consolas, monospace';
-  pre.style.lineHeight = '1.2';
+  pre.style.lineHeight = '1.3';
+  pre.style.fontSize = '12px';
+  pre.style.letterSpacing = '0';
   pre.style.fontVariantLigatures = 'none';
   pre.tabIndex = 0;
   const trusted = new Set(references);
   const framed = formatNfoReport(reportText, references);
   const output = [];
   for (const line of framed.split('\n')) {
-    const match = line.match(/^\s*SOURCE \d+: (https?:\/\/\S+)/i);
+    const match = line.match(/^║\s*SOURCE \d+: (https?:\/\/[^\s║]+)/i);
     const url = match && trusted.has(match[1]) ? nfoPortal(match[1]) : null;
     if (url) {
       const at = line.indexOf(match[1]);

@@ -38,3 +38,19 @@ test('NFO strips terminal control and bidirectional override characters', () => 
   assert.ok(!result.includes('\x1b'));
   assert.ok(!result.includes('\u202e'));
 });
+
+test('NFO uses an 80-column joined frame for ordinary ASCII report lines', () => {
+  const output = formatNfoReport('PROFILE\n-------\nNAME: Example\nDESCRIPTION: ' + 'readable words '.repeat(20));
+  const lines = output.split('\n');
+  assert.ok(lines[0].startsWith('╔') && lines[0].endsWith('╗'));
+  assert.ok(lines.at(-1).startsWith('╚') && lines.at(-1).endsWith('╝'));
+  assert.ok(lines.every(line => line.length === 80));
+  assert.ok(lines.some(line => line.startsWith('╟─[ 01 :: PROFILE ]')));
+});
+
+test('NFO keeps an overlong trusted source URL intact without cutting the token', () => {
+  const ref = 'https://www.virustotal.com/gui/file/' + 'a'.repeat(64);
+  const output = formatNfoReport('SOURCE REFERENCES\n-----------------\nSOURCE 1: '+ref,[ref]);
+  assert.ok(output.includes('SOURCE 1: '+ref));
+  assert.ok(output.split('\n').some(line => line.startsWith('║  SOURCE 1: ') && line.endsWith(ref)));
+});
