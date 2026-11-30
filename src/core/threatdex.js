@@ -22,7 +22,7 @@ export function validateDexRequest(body) {
   const profile = ['malware','actor'].includes(body.operation);
   const name = typeof body.name==='string' ? body.name.trim() : '';
   if ((profile && (!name || name.length>100 || !/^[\p{L}\p{N} ._'()+-]+$/u.test(name))) || (!profile && body.name!==undefined)) throw Error('invalid name');
-  return {operation:body.operation,days,name};
+  return {operation:body.operation,days,...(profile?{name}:{})};
 }
 // Aggregate only. No raw IOC list or external payloads are returned.
 export function aggregateThreatFox(raw) {

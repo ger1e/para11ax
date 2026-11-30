@@ -14,3 +14,19 @@ test('ThreatDex actor ranking measures explicit catalog relationships only',asyn
  assert.match(out.sections[0].lines.join(' '),/Not current activity/);
  assert.match(out.sections[1].lines[0],/Actor A  1/);
 });
+
+test('validated ranking requests are idempotent and execute with a fixed read-only query',async()=>{
+ const input=validateDexRequest({operation:'top-malware',days:1});
+ assert.deepEqual(validateDexRequest(input),input);
+ let calls=0;
+ const dex=createThreatDex({env:{ABUSECH_API_KEY:'fixture-key'},fetchImpl:async(url,opts)=>{
+   calls++;
+   assert.equal(url,'https://threatfox-api.abuse.ch/api/v1/');
+   assert.equal(opts.method,'POST');
+   assert.deepEqual(JSON.parse(opts.body),{query:'get_iocs',days:1});
+   return new Response(JSON.stringify({query_status:'ok',data:[{ioc:'example.invalid',ioc_type:'domain',malware:'win.example',malware_printable:'Example'}]}));
+ }});
+ const out=await dex(input);assert.equal(out.schema,'threatdex-v1');
+ assert.match(out.sections[1].lines[0],/Example \(win.example\)  1/);
+ await dex(input);assert.equal(calls,1);
+});
