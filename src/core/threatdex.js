@@ -21,10 +21,16 @@ const sortCounts = counts => [...counts].sort((a,b)=>b[1]-a[1] || a[0].localeCom
 const count = (map,k) => map.set(k,(map.get(k)||0)+1);
 const section = (title,lines) => ({title,lines});
 const unavailable = 'Unavailable / not documented in selected source';
-function utcDate(value) {
-  if(typeof value!=='string'||! /^\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z| UTC|[+-]\d{2}:\d{2})?)?$/.test(value))return null;
-  const normalized=value.replace(' UTC','Z').replace(' ','T');
-  const ms=Date.parse(normalized.length===19?normalized+'Z':normalized);
+export function utcDate(value) {
+  if(typeof value!=='string')return null;
+  const match=/^(\d{4})-(\d{2})-(\d{2})(?:[T ]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z| UTC|[+-]\d{2}:?\d{2})?)?$/.exec(value);
+  if(!match)return null;
+  const [,year,month,day]=match;
+  const check=new Date(year+'-'+month+'-'+day+'T00:00:00Z');
+  if(!Number.isFinite(check.getTime())||check.toISOString().slice(0,10)!==year+'-'+month+'-'+day)return null;
+  let normalized=value.replace(' UTC','Z').replace(' ','T').replace(/([+-]\d{2})(\d{2})$/,'$1:$2');
+  if(normalized.includes('T')&&!/(?:Z|[+-]\d{2}:\d{2})$/.test(normalized))normalized+='Z';
+  const ms=Date.parse(normalized);
   return Number.isFinite(ms)?new Date(ms).toISOString():null;
 }
 export function validateDexRequest(body) {
