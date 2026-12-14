@@ -36,7 +36,7 @@ jobs:
 
       - name: Setup Node.js
         id: setup_node
-        uses: actions/setup-node@db0fb3a98ed314b69026b6e8c9be26a7e2fe65a8
+        uses: actions/setup-node@c51defed3c66206641406608e98ae1bd1e8d327f
         with:
           node-version-file: '.nvmrc'
           package-manager-cache: false
