@@ -1,4 +1,6 @@
-<!-- PARA11AX-DOC-STANDARD: GER1E/PARA11AX v1 -->
+<!-- GER1E-DOC-SCHEMA: v2 -->
+# PARA11AX
+
 <p align="center">
   <img src="assets/brand/para11ax-readme-hero-v9.svg" alt="PARA11AX — provenance-first CTI enrichment and analyst operations" width="100%">
 </p>
@@ -28,7 +30,7 @@
 > [!IMPORTANT]
 > Personal research / lab surface. Do not send commercial-client, internal-enterprise, restricted, or otherwise sensitive data without explicit authorization and suitable data handling. User Scanner is active OSINT; Shodan operator commands can consume account query credits; GreyNoise Project Swarm can expose sensor/demo session metadata, bounded Workspace Diff results, and explicit workspace packet/raw exports according to account entitlement. The MCP endpoint can remotely invoke these existing bounded capabilities, so the same authorization and data-handling rules apply to MCP clients. Use these operator surfaces only for authorized defensive research.
 
-<sub><strong>01 // SYSTEM PROFILE</strong></sub>
+## SYSTEM PROFILE
 
 PARA11AX is a bounded, read-only CTI enrichment/correlation core with deterministic analysis and isolated analyst utilities. Canonical observables enter fixed Evidence v2 workflows. Profile admission stays separate from execution priority: the **Provider Value Scheduler v1.0** deterministically orders admitted providers without evidence-dependent source suppression. The IP reference path then projects **Intelligence Kernel v1.0** derived context over normalized evidence and correlation before Decision Support, Guidance and the analyst report consume it.
 
@@ -54,7 +56,7 @@ The Kernel does not fetch, mutate or manufacture evidence. Raw **Evidence v2 rem
 <strong>LOCAL</strong> — browser-local cases · snapshots/diffs · exact typed cross-case index · case graph · `.para11ax` bundles; no server-side browser-case persistence<br/>
 <strong>IDENTITY</strong> — repository/package/CLI `para11ax` · bearer `PARA11AX_TOKEN` · REST `/api/para11ax/*` · MCP `/mcp`</sub>
 
-<sub><strong>02 // REQUEST PATH</strong></sub>
+## REQUEST PATH
 
 <p align="center"><img src="assets/brand/para11ax-readme-architecture-v6.svg" alt="PARA11AX bounded request path through deterministic provider scheduling, fixed egress, Evidence v2 and Intelligence Kernel v1.0" width="100%"></p>
 
@@ -172,7 +174,7 @@ Complete contracts: [`docs/MCP.md`](docs/MCP.md), [`docs/API.md`](docs/API.md), 
 
 No LLM, adaptive model, runtime learning or universal maliciousness score participates in this path. Kernel failure is isolated: usable Evidence v2 still survives and the missing derived projection becomes an explicit limitation rather than an enrichment failure.
 
-<sub><strong>03 // ANALYST SURFACE</strong></sub>
+## ANALYST SURFACE
 
 **ANALYST SURFACE** — [https://para11ax.vercel.app/app/](https://para11ax.vercel.app/app/)  
 **REMOTE MCP** — `https://para11ax.vercel.app/mcp`
@@ -265,7 +267,7 @@ para11ax mission import --file mission.json '|' mission show
 
 </details>
 
-<sub><strong>04 // SEMANTIC FIREWALL</strong></sub>
+## SEMANTIC FIREWALL
 
 <p align="center"><img src="assets/brand/para11ax-readme-semantics-v5.svg" alt="PARA11AX semantic firewall separating authoritative evidence from deterministic derived context and unsupported inference" width="100%"></p>
 
@@ -283,7 +285,7 @@ para11ax mission import --file mission.json '|' mission show
 
 **No universal maliciousness score. No universal identity score. No LLM inference layer.** Full evidence semantics: [`docs/EVIDENCE-SCHEMA.md`](docs/EVIDENCE-SCHEMA.md).
 
-<sub><strong>05 // PROVIDER FABRIC</strong></sub>
+## PROVIDER FABRIC
 
 PARA11AX has **39 configured sources** (upstream APIs and feeds) in the canonical Evidence v2 provider fabric. Shodan and GreyNoise are fixed providers for canonical enrichment; their specialist operator routes are distinct explicit surfaces and do not increase the provider count. MCP is a control plane over existing capabilities and is not an additional provider.
 
@@ -304,7 +306,7 @@ PARA11AX has **39 configured sources** (upstream APIs and feeds) in the canonica
 
 [`config/providers.json`](config/providers.json) is the machine-readable Evidence v2 provider policy. Scheduler descriptors are declarative execution metadata; they do not change provider admission, credentials, fixed hosts or evidence semantics. GreyNoise canonical IP enrichment can use configured Project Swarm workspace labels through the v3 IP lookup, while session enumeration/pivots/Workspace Diff/export stay on the separate authenticated Swarm operator route.
 
-<sub><strong>06 // SECURITY & VERIFICATION</strong></sub>
+## SECURITY & VERIFICATION
 
 <sub><strong>AUTH</strong> — OAuth 2.1/PKCE or the existing bearer protects MCP tool execution; the bearer protects private REST surfaces; MCP discovery and `/api/para11ax/meta` are intentionally public<br/>
 <strong>MCP ROUTING</strong> — modern `Mcp-Method` must match JSON-RPC method; `Mcp-Name` must match `tools/call` name; mismatch fails closed<br/>
@@ -318,12 +320,14 @@ PARA11AX has **39 configured sources** (upstream APIs and feeds) in the canonica
 
 <sub>Evidence v2 remains authoritative. Shodan/User Scanner/GreyNoise Swarm read captures are operator context, Swarm packet/raw exports are explicit exports, imported rows are result-analysis input, and disposition is analyst judgment. No-results is not benign; stale dependencies block report and ticket projection.</sub>
 
-<sub><strong>07 // DEEP DOCS</strong></sub>
+## DEEP DOCS
 
 <sub>[BRAND](docs/BRAND.md) · [MCP](docs/MCP.md) · [ARCHITECTURE](docs/ARCHITECTURE.md) · [END-TO-END](docs/END-TO-END-EXAMPLE.md) · [EVIDENCE](docs/EVIDENCE-SCHEMA.md) · [PROVIDERS](docs/PROVIDERS.md) · [API](docs/API.md) · [SHELL](docs/SHELL.md) · [DOMAIN INVESTIGATION](docs/DOMAIN-INVESTIGATION.md) · [IDENTITY OSINT](docs/IDENTITY-OSINT.md) · [GOOGLE DORKING](docs/GOOGLE-DORKING.md) · [MISSION](docs/ANALYST-MISSION-PACK.md) · [SHODAN SHELL](docs/SHODAN-SHELL.md) · [GREYNOISE SWARM](docs/GREYNOISE-SWARM.md) · [THREAT MODEL](docs/THREAT-MODEL.md) · [SECURITY CONTROLS](docs/SECURITY-CONTROLS.md) · [OPERATIONS](docs/OPERATIONS.md) · [QA](docs/QA-REPORT.md) · [PUBLIC RELEASE](docs/PUBLIC-RELEASE-CHECKLIST.md) · [MANIFEST](release-manifest.json)</sub>
 
 <p align="center"><img src="assets/brand/para11ax-readme-footer-v2.svg" alt="PARA11AX operating principles — Per Aspera Ad Astra" width="100%"></p>
 
-<p align="center"><sub>PΛRΛ11ΛX // PER ASPERA AD ASTRA</sub></p>
-
 <p align="center"><img src="assets/brand/para11ax-radar-lockup.svg" alt="PARA11AX" width="180"></p>
+
+---
+
+[GER1E profile](https://github.com/ger1e) · [Project index](https://github.com/ger1e?tab=repositories)
